@@ -2,8 +2,8 @@
  * Calendar Tools for AI Function Calling
  * 
  * These tools enable the AI to query the calendar before making decisions.
- * Each tool is a simple wrapper around repository methods, designed to
- * return data in a format the AI can understand.
+ * Each tool looks through a list of notes. The list comes from the database for
+ * someone who is signed in, and from the visitor's browser in the demo.
  * 
  * The AI calls these tools to:
  * - Check for scheduling conflicts
@@ -16,7 +16,6 @@
  * @created 2026-01-08
  */
 
-import { notesRepo } from '@/lib/repositories';
 import { CalendarNote } from '@/types';
 
 /**
@@ -62,17 +61,14 @@ function getWeekBoundaries(dateStr: string): { start: string; end: string } {
  * The AI uses this to check for existing events before taking action.
  * For example: "Is there anything scheduled on March 24?"
  * 
- * @param userId - ID of the user
+ * @param notes - Every note in the calendar
  * @param startDate - Start of date range (ISO: YYYY-MM-DD)
  * @param endDate - End of date range (ISO: YYYY-MM-DD)
  * @returns Array of notes in the date range
  */
-export async function searchCalendar(
-  userId: string,
-  startDate: string,
-  endDate: string
-): Promise<CalendarNote[]> {
-  return await notesRepo.getByDateRange(startDate, endDate, userId);
+export function searchCalendar(notes: CalendarNote[], startDate: string, endDate: string): CalendarNote[] {
+  // Dates written YYYY-MM-DD sort correctly as plain text
+  return notes.filter(note => note.date >= startDate && note.date <= endDate);
 }
 
 /**
@@ -81,18 +77,16 @@ export async function searchCalendar(
  * The AI uses this to understand "week" in human terms.
  * When user says "week of March 24", we find Sun-Sat containing that date.
  * 
- * @param userId - ID of the user
+ * @param notes - Every note in the calendar
  * @param dateInWeek - Any date in the desired week (ISO: YYYY-MM-DD)
  * @returns Object with week boundaries and all notes in that week
  */
-export async function getWeekNotes(
-  userId: string,
+export function getWeekNotes(
+  notes: CalendarNote[],
   dateInWeek: string
-): Promise<{ start: string; end: string; notes: CalendarNote[] }> {
+): { start: string; end: string; notes: CalendarNote[] } {
   const { start, end } = getWeekBoundaries(dateInWeek);
-  const notes = await notesRepo.getByDateRange(start, end, userId);
-  
-  return { start, end, notes };
+  return { start, end, notes: searchCalendar(notes, start, end) };
 }
 
 /**
@@ -101,15 +95,15 @@ export async function getWeekNotes(
  * The AI uses this to find notes containing specific text.
  * For example: "Show me all notes about 'Physics class'"
  * 
- * @param userId - ID of the user
+ * @param notes - Every note in the calendar
  * @param keyword - Text to search for (case-insensitive)
  * @returns Array of notes containing the keyword
  */
-export async function searchByKeyword(
-  userId: string,
-  keyword: string
-): Promise<CalendarNote[]> {
-  return await notesRepo.search(keyword, userId);
+export function searchByKeyword(notes: CalendarNote[], keyword: string): CalendarNote[] {
+  const wanted = keyword.toLowerCase();
+  return notes.filter(note =>
+    [note.notes, note.summary, note.category].some(text => text?.toLowerCase().includes(wanted))
+  );
 }
 
 /**
@@ -118,16 +112,10 @@ export async function searchByKeyword(
  * The AI uses this to check what's scheduled on a particular day.
  * For example: "What do I have on March 24?"
  * 
- * @param userId - ID of the user
+ * @param notes - Every note in the calendar
  * @param date - ISO date string (YYYY-MM-DD)
  * @returns Array of notes on that date
  */
-export async function getDateNotes(
-  userId: string,
-  date: string
-): Promise<CalendarNote[]> {
-  const allNotes = await notesRepo.getAll(userId);
-  
-  // Filter to notes matching this exact date
-  return allNotes.filter(note => note.date === date);
+export function getDateNotes(notes: CalendarNote[], date: string): CalendarNote[] {
+  return notes.filter(note => note.date === date);
 }

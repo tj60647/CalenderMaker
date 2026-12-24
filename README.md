@@ -41,7 +41,7 @@ Talk to your calendar like you would a personal assistant:
 - "What's my week of April 1st look like?"
 - "Mark March 25-27 as vacation"
 
-**Powered by:** OpenRouter + Claude Opus 4.5
+**Powered by:** a free model through OpenRouter (see `lib/agent-config.ts`)
 
 ### 📊 **Interactive Calendar Grid**
 - Month view with intuitive navigation
@@ -56,11 +56,16 @@ Talk to your calendar like you would a personal assistant:
 - Color inheritance (note → category → default)
 - Visual distinction at a glance
 
-### 💾 **Persistent Storage**
-- All data saved automatically
-- Works offline (localStorage)
-- Ready to migrate to cloud (Supabase architecture)
-- Zero setup required
+### 🚪 **Two Ways In**
+
+| | Demo | Signed in |
+|---|---|---|
+| **Who** | Anyone, with no name or password | People on the invited list |
+| **Calendar** | Their own, kept in their browser | Their own, saved, on any device |
+| **Assistant** | 12 messages a day | 60 messages a day |
+
+The first time someone signs in, they can bring their demo calendar along.
+The limits are in `lib/usage/limits.ts`.
 
 ### 📥 **Professional Exports**
 - **SVG** - Vector format, scalable, editable in design tools
@@ -108,18 +113,23 @@ Open [http://localhost:3000](http://localhost:3000) 🎉
 To enable the "AI Brain" (Chat), create a `.env.local` file:
 
 ```env
-# OpenRouter API Key (REQUIRED for Chat)
-# Get your key at: https://openrouter.ai/keys
-OPENROUTER_CALENDARMAKER_API_KEY=sk-or-v1-...
+# The assistant. Without it, the calendar still works.
+OPENROUTER_CALENDARMAKER_API_KEY=
 
-# Supabase (Optional - Defaults to LocalStorage if missing)
-# NEXT_PUBLIC_SUPABASE_URL=...
-# NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+# Saved calendars and message counts. Run supabase/two_ways_in.sql first.
+# The service role key can read everything, so it must stay on the server.
+NEXT_PUBLIC_SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
 
-# NextAuth (Optional - Defaults to dev secret if missing)
-# NEXTAUTH_SECRET=your-random-secret-here
-# NEXTAUTH_URL=http://localhost:3000
+# Signing in. Without all five, only the demo is offered.
+WORKOS_CLIENT_ID=
+WORKOS_API_KEY=
+WORKOS_COOKIE_PASSWORD=            # 32 or more random characters
+NEXT_PUBLIC_WORKOS_REDIRECT_URI=http://localhost:3000/api/auth/callback
+ALLOWED_EMAILS=                    # who is invited, separated by commas
 ```
+
+In WorkOS, add the redirect address above, and the site's home page as a sign-out address.
 
 ---
 
@@ -127,7 +137,7 @@ OPENROUTER_CALENDARMAKER_API_KEY=sk-or-v1-...
 
 ### First Time Setup
 
-1. **Sign In** - Use any email/password (demo mode, no validation)
+1. **Try the demo** - No name or password
 2. **Start Chatting** - Type a message like "Add a meeting tomorrow"
 3. **View Calendar** - Click dates to see details
 4. **Export** - Select date range and download SVG or PNG
@@ -167,26 +177,20 @@ The AI automatically uses these tools to check your calendar:
 | **Framework** | Next.js 16 (App Router) + React 19 |
 | **Language** | TypeScript 5 (100% typed, zero `any`) |
 | **UI** | Material-UI 7 + Lucide React icons |
-| **AI** | OpenRouter API (Claude Opus 4.5) |
-| **Storage** | localStorage (Phase 1) → Supabase (Phase 2) |
-| **Auth** | NextAuth.js 4 |
+| **AI** | OpenRouter API (GLM-5.3, free) |
+| **Storage** | localStorage in the demo, Supabase when signed in |
+| **Auth** | WorkOS AuthKit, with an invited list |
 | **Testing** | Jest 30 + React Testing Library |
 | **Export** | SVG + PNG (html2canvas) |
 
 ### Design Philosophy
 
-**Migration-First Architecture** - Built for seamless transition from localStorage to Supabase:
+**One App, Two Places to Keep Notes** - The demo and saved calendars share every screen:
 
 ```typescript
-// Repository pattern abstracts storage
-export const notesRepo: INotesRepository = 
-  new LocalStorageRepository<CalendarNote>('notes');
-
-// To migrate to Supabase: Change ONE line
-export const notesRepo: INotesRepository = 
-  new SupabaseRepository<CalendarNote>('calendar_notes');
-
-// All 15+ call sites remain unchanged ✅
+// The rest of the app does not need to know which one it has
+const repository = repositoryFor('demo');   // this browser
+const repository = repositoryFor('saved');  // the server, for someone signed in
 ```
 
 **Beginner-Friendly Code** - Every function documented for learners:

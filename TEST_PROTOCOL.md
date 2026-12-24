@@ -201,10 +201,10 @@ function process(data: unknown) {}  // If truly unknown
 Run these manual tests before deploying:
 
 #### Authentication
-- [ ] Can sign in with any credentials (demo mode)
+- [ ] The demo opens with no name or password
 - [ ] Session persists across page refreshes
 - [ ] Sign out redirects to login
-- [ ] Unauthenticated users redirect to /auth/signin
+- [ ] Someone signed out sees the front page, and cannot read saved notes
 
 #### Calendar Display
 - [ ] Current month displays correctly

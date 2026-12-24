@@ -1,135 +1,42 @@
 /**
  * Supabase Client
  * 
- * Creates and exports Supabase client instances for browser and server.
+ * Connects the server to the database. The browser never connects to it: it asks
+ * our own API routes, and they check who is asking first.
  * 
  * @author Thomas J McLeish
  * @license MIT
  * @created 2026-01-09
+ * @updated 2026-12-24 - Server only
  */
 
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import 'server-only';
+
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 /**
- * Get Supabase URL from environment
+ * Are the database settings there?
  * 
- * @returns Supabase project URL or undefined if not configured
- */
-function getSupabaseUrl(): string | undefined {
-  return process.env.NEXT_PUBLIC_SUPABASE_URL;
-}
-
-/**
- * Get Supabase anon key (public, safe for client)
- * 
- * @returns Supabase anonymous key or undefined if not configured
- */
-function getSupabaseAnonKey(): string | undefined {
-  return process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-}
-
-/**
- * Get Supabase service role key (secret, server only)
- * 
- * @returns Supabase service role key or undefined if not configured
- */
-function getSupabaseServiceKey(): string | undefined {
-  return process.env.SUPABASE_SERVICE_ROLE_KEY;
-}
-
-/**
- * Check if Supabase is configured
- * 
- * @returns true if both URL and anon key are set
+ * @returns true when the server can connect
  */
 export function isSupabaseConfigured(): boolean {
-  return !!(getSupabaseUrl() && getSupabaseAnonKey());
-}
-
-let _supabase: SupabaseClient | null = null;
-let _supabaseAdmin: SupabaseClient | null = null;
-
-/**
- * Get Supabase client for browser and server-side rendering
- * 
- * Uses anonymous key - respects Row Level Security policies.
- * User must be authenticated for database access.
- * 
- * @throws Error if Supabase is not configured
- */
-export function getSupabaseClient(): SupabaseClient {
-  // Return cached instance if available in browser
-  if (typeof window !== 'undefined' && _supabase) {
-    return _supabase;
-  }
-
-  const url = getSupabaseUrl()?.trim();
-  const key = getSupabaseAnonKey()?.trim();
-  
-  if (!url || !key) {
-    throw new Error('Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.');
-  }
-  
-  const client = createClient(url, key, {
-    auth: {
-      persistSession: false // Critical for Server Components/API Routes
-    }
-  });
-
-  // Cache instance in browser environment
-  if (typeof window !== 'undefined') {
-    _supabase = client;
-  }
-
-  return client;
+  return !!(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
 }
 
 /**
- * Get Supabase admin client for server-side operations
+ * Connect to the database as the server
  * 
- * Uses service role key - bypasses Row Level Security.
- * ONLY use in API routes, NEVER expose to client.
+ * The service role key can read and change every row, so it must never reach the
+ * browser. The 'server-only' import above makes the build fail if it would.
+ * 
+ * @returns A Supabase client
+ * @throws {Error} When the settings are missing
  */
 export function getSupabaseAdmin(): SupabaseClient {
-  const url = getSupabaseUrl()?.trim();
-  const key = getSupabaseServiceKey()?.trim();
-  
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !key) {
-    throw new Error('Supabase admin is not configured. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
+    throw new Error('The database is not set up. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
   }
-  
-  return createClient(url, key, {
-    auth: {
-      persistSession: false
-    }
-  });
+  return createClient(url, key, { auth: { persistSession: false } });
 }
-
-/**
- * Supabase client instance
- * 
- * Note: checks process.env on every access to ensure fresh values
- */
-export const supabase = {
-  from: (table: string) => getSupabaseClient().from(table),
-  rpc: (fn: string, args: any) => getSupabaseClient().rpc(fn, args),
-  auth: {
-    // Basic auth proxy
-    getUser: () => getSupabaseClient().auth.getUser(),
-    getSession: () => getSupabaseClient().auth.getSession(),
-    updateUser: (attrs: any) => getSupabaseClient().auth.updateUser(attrs),
-    signInWithPassword: (creds: any) => getSupabaseClient().auth.signInWithPassword(creds),
-    resetPasswordForEmail: (email: string, options?: any) => getSupabaseClient().auth.resetPasswordForEmail(email, options),
-    signOut: () => getSupabaseClient().auth.signOut(),
-    onAuthStateChange: (cb: any) => getSupabaseClient().auth.onAuthStateChange(cb),
-  }
-} as any; // Cast as any to allow usage interchangably with full client
-
-export const supabaseAdmin = {
-  from: (table: string) => getSupabaseAdmin().from(table),
-  auth: {
-    admin: {
-      deleteUser: (id: string) => getSupabaseAdmin().auth.admin.deleteUser(id)
-    }
-  }
-} as any;

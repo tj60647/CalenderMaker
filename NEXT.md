@@ -1,28 +1,36 @@
 # Next
 
-Updated: 2026-11-22
+Updated: 2026-12-24
 
 ## Where it stands
 
-Calendar Maker works and is live behind its own sign-in at https://calender-maker.vercel.app: a calendar built by talking to an AI assistant, made as a teaching tool for interaction design students. It has an agent with tools, a promptfoo evaluation set, sign-in with password reset, and optional Supabase storage. It was built between 8 January and 8 February 2026, and nothing has changed since. Phase 1 of `ROADMAP.md` (production hardening) was never started.
+TimeTwin is a calendar built by talking to an AI assistant, made as a teaching tool for interaction design students. It is live at https://timetwin.aroughidea.com.
+
+It has two ways in. Anyone can use the demo, and the calendar stays in their browser. Invited people sign in with WorkOS, and their calendar is saved. The assistant uses a free model through OpenRouter, with daily message limits.
 
 ## Next step
 
-Settle the app's real name. The published app calls itself TimeTwin (its page title and its assistant), while this repository is called CalenderMaker (misspelled) and the package and README say Calendar Maker. Once TJ picks the name, use it in the README, the package, the repository name and the site.
+Turn on what the two ways in need. Until then the demo's calendar works, the assistant is off, and the Sign in button says it is being set up.
+
+1. In Supabase, run `supabase/two_ways_in.sql`. It only adds new tables.
+2. In OpenRouter, switch the assistant's key back on.
+3. In WorkOS, make an application for TimeTwin. Its redirect address is `https://timetwin.aroughidea.com/api/auth/callback`, and its sign-out address is `https://timetwin.aroughidea.com/`.
+4. In Vercel, add the five sign-in settings listed in the README, then redeploy.
+5. When the new version is live, run `supabase/retire_old_demo.sql`.
 
 ## After that
 
-- Decide whether to keep it as it is, develop it further, or archive it.
-- If it is kept: make the README name the model the app actually uses; it says Claude Opus 4.5, while the model setting in the code names GPT-5.2.
-- Remove the debug `console.log` added to `app/auth/forgot-password/page.tsx` on 3 February.
-- Then Phase 1.3 of `ROADMAP.md`, starting with the Jest type errors it marks as blocking.
+- Try the free model with real requests: `npx promptfoo eval -c evals/promptfoo.yaml`. It has not been tried yet, only a stand-in has. If it is not good enough, change `model` in `lib/agent-config.ts`.
+- Remove the old settings `NEXTAUTH_SECRET` and `NEXTAUTH_URL` from Vercel.
+- Use the name TimeTwin in the package, the README's title and the repository.
+- Then Phase 1.3 of `ROADMAP.md`. The tests and type check pass; lint still reports older problems.
 
 ## Blocked or waiting
 
-- None.
+- Signing in waits for steps 3 and 4 above.
 
 ## Open questions
 
-- Which name is the real one: TimeTwin or Calendar Maker?
+- Do the older accounts, or notes in the old `calendar_notes` table, hold anything to keep? Nothing there was changed or moved.
+- Are the daily limits right: 12 messages for a demo visitor, 60 for someone signed in, 150 for the whole demo?
 - Is it still used with students?
-- This plan was drafted by Claude on 2026-11-22 from the code and its history. Is the next step right?

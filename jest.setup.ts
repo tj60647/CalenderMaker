@@ -137,33 +137,19 @@ jest.mock('next/navigation', () => ({
 }));
 
 /**
- * Mock NextAuth for tests
+ * Mock 'server-only'
  * 
- * NextAuth session hooks need to be mocked for component tests.
+ * This package stops server code from reaching the browser. It has nothing to
+ * do in tests, where there is no browser build.
  */
-jest.mock('next-auth/react', () => ({
-  useSession() {
-    return {
-      data: {
-        user: {
-          id: 'test-user-id',
-          name: 'Test User',
-          email: 'test@example.com',
-        },
-      },
-      status: 'authenticated',
-    };
-  },
-  signIn: jest.fn(),
-  signOut: jest.fn(),
-}));
+jest.mock('server-only', () => ({}), { virtual: true });
 
 /**
  * Mock window.matchMedia
  * 
  * Used by Material-UI for responsive design.
  */
-Object.defineProperty(window, 'matchMedia', {
+if (typeof window !== 'undefined') Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: jest.fn().mockImplementation(query => ({
     matches: false,
@@ -206,6 +192,6 @@ const localStorageMock = (() => {
   };
 })();
 
-Object.defineProperty(window, 'localStorage', {
+if (typeof window !== 'undefined') Object.defineProperty(window, 'localStorage', {
   value: localStorageMock,
 });

@@ -1,4 +1,8 @@
 /**
+ * @jest-environment node
+ */
+
+/**
  * Calendar AI Evaluation Tests
  * 
  * Integration tests that verify AI behavior against a curated dataset
@@ -16,9 +20,10 @@
 
 import path from 'path';
 import { POST } from '@/app/api/chat/route';
-import { notesRepo } from '@/lib/repositories';
 import { EvalLogger, loadEvalCases, getAllTags, type EvalCase } from '@/lib/evals/framework';
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
+import { AGENT_CONFIG } from '@/lib/agent-config';
+import { resetLocalCounts } from '@/lib/usage/counter';
 
 /**
  * Calendar-specific engineering criteria
@@ -68,38 +73,41 @@ interface CalendarEvalCase extends EvalCase<CalendarEngineering, CalendarDesign>
  */
 global.fetch = jest.fn();
 
+// These tests use the demo, so nobody is signed in
+jest.mock('@/lib/access/person', () => ({ currentPerson: jest.fn() }));
+
+/** The demo calendar each test starts with. It is sent along with the message. */
+let calendarNotes: Array<Record<string, unknown>> = [];
+
 /**
- * Create mock request for API route
+ * Create a chat request, the way the demo page sends one
  */
 function createMockRequest(body: Record<string, unknown>): Request {
-  return {
-    json: async () => body,
-    headers: new Map(),
-    url: 'http://localhost:3000/api/chat',
-    method: 'POST'
-  } as unknown as Request;
+  return new NextRequest('http://localhost:3000/api/chat', {
+    method: 'POST',
+    headers: { origin: 'http://localhost:3000', host: 'localhost:3000' },
+    body: JSON.stringify({ ...body, calendar: 'demo', notes: calendarNotes }),
+  });
 }
 
 /**
  * Setup initial calendar state for a test
  */
-async function setupCalendar(notes: CalendarEvalCase['initialCalendar'], userId: string) {
-  // Clear any existing notes first
-  const existing = await notesRepo.getAll(userId);
-  for (const note of existing) {
-    await notesRepo.delete(note.id, userId);
-  }
-  
-  // Add initial notes
-  for (const note of notes) {
-    await notesRepo.create({
-      date: note.date,
-      notes: note.notes,
-      category: note.category,
-      time: note.time,
-      duration: note.duration,
-    }, userId);
-  }
+function setupCalendar(notes: CalendarEvalCase['initialCalendar']) {
+  calendarNotes = notes.map((note, i) => ({ ...note, id: note.id ?? `note-${i}` }));
+  // Each test is a new visitor on a new day, so the message limits do not add up
+  resetLocalCounts();
+}
+
+/**
+ * Read the assistant's final answer
+ * 
+ * The route sends JSON lines while it works. The answer is on the 'result' line.
+ */
+async function readAnswer(response: Response): Promise<{ message?: string; error?: string }> {
+  const lines = (await response.text()).trim().split('\n').map((line) => JSON.parse(line));
+  const last = lines[lines.length - 1];
+  return last.type === 'result' ? { message: last.content } : { error: last.error };
 }
 
 /**
@@ -151,7 +159,6 @@ Keep responses concise and friendly. The message supports Markdown formatting.`;
 }
 
 describe('Calendar AI Evals', () => {
-  const testUserId = 'eval-user-123';
   const originalEnv = process.env.OPENROUTER_CALENDARMAKER_API_KEY;
   
   // Initialize eval logger
@@ -171,7 +178,7 @@ describe('Calendar AI Evals', () => {
       getSystemPrompt(),
       {
         name: 'calendar-assistant-v1',
-        model: 'openai/gpt-5.2-20251211',
+        model: AGENT_CONFIG.model,
         temperature: 0,
         tools_enabled: ['search_calendar', 'get_week_notes', 'search_by_keyword', 'get_date_notes'],
         max_loops: 5,
@@ -208,7 +215,7 @@ describe('Calendar AI Evals', () => {
       const startTime = Date.now();
       
       // Setup initial calendar
-      await setupCalendar(evalCase.initialCalendar, testUserId);
+      setupCalendar(evalCase.initialCalendar);
 
       // Track which tools were called
       const toolsCalled: string[] = [];
@@ -237,8 +244,7 @@ describe('Calendar AI Evals', () => {
       });
 
       const request = createMockRequest({
-        messages: [{ role: 'user', content: evalCase.prompt }],
-        userId: testUserId
+        messages: [{ role: 'user', content: evalCase.prompt }]
       });
 
       let passed = false;
@@ -246,7 +252,7 @@ describe('Calendar AI Evals', () => {
       
       try {
         const response = await POST(request as unknown as NextRequest);
-        const data = await response.json();
+        const data = await readAnswer(response);
         
         passed = response.status === 200 && data.message !== undefined;
         
@@ -285,7 +291,7 @@ describe('Calendar AI Evals', () => {
 
     test.each(dateCases)('$id: $prompt', async (evalCase) => {
       const startTime = Date.now();
-      await setupCalendar(evalCase.initialCalendar, testUserId);
+      setupCalendar(evalCase.initialCalendar);
 
       (global.fetch as jest.Mock).mockImplementationOnce(async () => ({
         ok: true,
@@ -303,8 +309,7 @@ describe('Calendar AI Evals', () => {
       }));
 
       const request = createMockRequest({
-        messages: [{ role: 'user', content: evalCase.prompt }],
-        userId: testUserId
+        messages: [{ role: 'user', content: evalCase.prompt }]
       });
 
       let passed = false;
@@ -312,13 +317,13 @@ describe('Calendar AI Evals', () => {
 
       try {
         const response = await POST(request as unknown as NextRequest as unknown as NextRequest);
-        const data = await response.json();
+        const data = await readAnswer(response);
 
         passed = response.status === 200;
         
         // Verify expected actions if specified
         if (passed && evalCase.engineering.expectedActions) {
-          const parsedResponse = JSON.parse(data.message);
+          const parsedResponse = JSON.parse(data.message!);
           
           if (parsedResponse.actions.length !== evalCase.engineering.expectedActions.length) {
             passed = false;
@@ -372,7 +377,7 @@ describe('Calendar AI Evals', () => {
 
     test.each(conflictCases)('$id: $prompt', async (evalCase) => {
       const startTime = Date.now();
-      await setupCalendar(evalCase.initialCalendar, testUserId);
+      setupCalendar(evalCase.initialCalendar);
 
       (global.fetch as jest.Mock).mockImplementationOnce(async () => ({
         ok: true,
@@ -390,8 +395,7 @@ describe('Calendar AI Evals', () => {
       }));
 
       const request = createMockRequest({
-        messages: [{ role: 'user', content: evalCase.prompt }],
-        userId: testUserId
+        messages: [{ role: 'user', content: evalCase.prompt }]
       });
 
       let passed = false;
@@ -403,8 +407,8 @@ describe('Calendar AI Evals', () => {
 
         // Conflict cases should typically ask for clarification
         if (passed && evalCase.engineering.shouldAskClarification) {
-          const data = await response.json();
-          const parsedResponse = JSON.parse(data.message);
+          const data = await readAnswer(response);
+          const parsedResponse = JSON.parse(data.message!);
           
           // Should have message but no immediate actions
           if (!parsedResponse.message || parsedResponse.actions.length > 0) {
