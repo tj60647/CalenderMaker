@@ -4,6 +4,8 @@
 
 This guide is optimized for the **"One Database, Many Projects"** pattern described in `SHARED_DATABASE_SETUP.md`.
 
+> **2026-12-24:** Saved calendars now live in `cm_notes`. Run `two_ways_in.sql` for them. The rest of this guide describes the older tables, which stay as they are.
+
 ---
 
 ## 1. Connect Vercel (Critical Step)

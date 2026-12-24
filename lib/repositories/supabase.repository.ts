@@ -2,10 +2,10 @@
  * Supabase Repository Implementation
  * 
  * Implements IRepository interface using Supabase PostgreSQL backend.
- * This replaces LocalStorageRepository with real database persistence.
+ * It runs on the server only, and holds the calendars of signed-in people.
  * 
  * Features:
- * - Row Level Security enforced
+ * - Every query is limited to one person's rows
  * - Automatic timestamps
  * - Type-safe queries
  * - Error handling
@@ -15,7 +15,9 @@
  * @created 2026-01-09
  */
 
-import { supabase } from '@/lib/supabase/client';
+import 'server-only';
+
+import { getSupabaseAdmin } from '@/lib/supabase/client';
 import { IRepository, INotesRepository } from './base.repository';
 import { CalendarNote } from '@/types';
 
@@ -34,7 +36,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
   /**
    * Create a new Supabase repository
    * 
-   * @param tableName - Name of Supabase table (e.g., "calendar_notes")
+   * @param tableName - Name of Supabase table (e.g., "cm_notes")
    */
   constructor(tableName: string) {
     this.tableName = tableName;
@@ -50,7 +52,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
    */
   async getAll(userId: string): Promise<T[]> {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await getSupabaseAdmin()
         .from(this.tableName)
         .select('*')
         .eq('user_id', userId)
@@ -77,7 +79,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
    */
   async getById(id: string, userId: string): Promise<T | null> {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await getSupabaseAdmin()
         .from(this.tableName)
         .select('*')
         .eq('id', id)
@@ -120,7 +122,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
         user_id: userId,
       };
 
-      const { data: created, error } = await supabase
+      const { data: created, error } = await getSupabaseAdmin()
         .from(this.tableName)
         .insert(itemWithUser)
         .select()
@@ -151,7 +153,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
    */
   async update(id: string, updates: Partial<T>, userId: string): Promise<T> {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await getSupabaseAdmin()
         .from(this.tableName)
         .update(updates)
         .eq('id', id)
@@ -184,7 +186,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
    */
   async delete(id: string, userId: string): Promise<boolean> {
     try {
-      const { error, count } = await supabase
+      const { error, count } = await getSupabaseAdmin()
         .from(this.tableName)
         .delete({ count: 'exact' })
         .eq('id', id)
@@ -214,7 +216,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
    */
   async findBy(criteria: Partial<T>, userId: string): Promise<T[]> {
     try {
-      let query = supabase
+      let query = getSupabaseAdmin()
         .from(this.tableName)
         .select('*')
         .eq('user_id', userId);
@@ -252,7 +254,7 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
    */
   async getByDateRange(startDate: string, endDate: string, userId: string): Promise<T[]> {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await getSupabaseAdmin()
         .from(this.tableName)
         .select('*')
         .eq('user_id', userId)
@@ -283,33 +285,20 @@ export class SupabaseRepository<T extends { id: string; user_id: string }> imple
    * @returns Array of items containing the keyword
    */
   async search(keyword: string, userId: string): Promise<T[]> {
-    try {
-      // Use ILIKE for case-insensitive search on notes field
-      // For generic implementation, we search the most likely text field
-      const { data, error } = await supabase
-        .from(this.tableName)
-        .select('*')
-        .eq('user_id', userId)
-        .or(`notes.ilike.%${keyword}%,category.ilike.%${keyword}%`);
-
-      if (error) {
-        console.error(`[SupabaseRepository] Failed to search:`, error);
-        throw new Error(`Failed to search items: ${error.message}`);
-      }
-
-      return (data || []) as T[];
-    } catch (error) {
-      console.error(`[SupabaseRepository] search error:`, error);
-      throw error;
-    }
+    // We search in code, not in the database: a keyword pasted into a database
+    // filter could change what the filter means.
+    const wanted = keyword.toLowerCase();
+    const all = await this.getAll(userId);
+    return all.filter((item) =>
+      Object.values(item).some((value) => typeof value === 'string' && value.toLowerCase().includes(wanted))
+    );
   }
 }
 
 /**
- * Convenience function to create a calendar notes repository
+ * Saved calendars
  * 
- * @returns SupabaseRepository configured for calendar_notes table
+ * `user_id` is the person's email address, as WorkOS checked it. Only server
+ * routes may use this, and only with the address from currentPerson().
  */
-export function createNotesRepository(): INotesRepository {
-  return new SupabaseRepository<CalendarNote>('calendar_notes');
-}
+export const savedNotesTable: INotesRepository = new SupabaseRepository<CalendarNote>('cm_notes');

@@ -9,6 +9,8 @@
  * @created 2026-01-26
  */
 
+import { AGENT_CONFIG } from './agent-config';
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system' | 'tool';
   content: string;
@@ -104,6 +106,19 @@ export const TOOL_DEFINITIONS = [
   },
 ];
 
+/**
+ * OpenRouter refused a request
+ * 
+ * We keep the status code, because 429 ("too many requests") needs a different
+ * message than other problems.
+ */
+export class ModelError extends Error {
+  constructor(public readonly status: number, details: string) {
+    super(`OpenRouter API error: ${status} ${details}`);
+    this.name = 'ModelError';
+  }
+}
+
 interface RunAgentParams {
   messages: ChatMessage[];
   apiKey: string;
@@ -156,8 +171,8 @@ export async function runAgent({
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': process.env.NEXTAUTH_URL || 'http://localhost:3000',
-        'X-Title': 'AI Calendar Generator',
+        'HTTP-Referer': 'https://timetwin.aroughidea.com',
+        'X-Title': 'TimeTwin',
       },
       body: JSON.stringify({
         model: model,
@@ -166,12 +181,17 @@ export async function runAgent({
         response_format: { type: 'json_object' },
         tools: TOOL_DEFINITIONS,
         tool_choice: 'auto',
+        provider: AGENT_CONFIG.provider,
+        // Enough room to think and answer, but not to run on for minutes
+        max_tokens: 8000,
       }),
+      // Stop waiting after a minute, so the person gets an answer either way
+      signal: AbortSignal.timeout(60_000),
     });
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(`OpenRouter API error: ${response.status} ${JSON.stringify(errorData)}`);
+        throw new ModelError(response.status, JSON.stringify(errorData));
     }
 
     const data = await response.json();

@@ -9,6 +9,7 @@
  */
 
 import { runAgent } from '../lib/chat-agent';
+import { AGENT_CONFIG } from '../lib/agent-config';
 import { SYSTEM_PROMPT_V1 } from '../lib/prompts/system-v1';
 import type { ProviderResponse, CallApiContextParams } from 'promptfoo';
 
@@ -93,7 +94,7 @@ export default class TimeTwinProvider {
       const result = await runAgent({
         messages: [{ role: 'user', content: userPrompt }],
         apiKey: process.env.OPENROUTER_CALENDARMAKER_API_KEY,
-        model: 'openai/gpt-5.2-20251211',
+        model: AGENT_CONFIG.model,
         systemPrompt: SYSTEM_PROMPT_V1,
         toolExecutor: toolExecutor
       });

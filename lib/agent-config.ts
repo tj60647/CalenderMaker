@@ -1,16 +1,29 @@
+/**
+ * Agent Configuration
+ * 
+ * Which model the assistant uses, and what we tell people about it.
+ * 
+ * @author Thomas J McLeish
+ * @license MIT
+ * @created 2026-01-26
+ */
+
 import { SYSTEM_PROMPT_V1 } from './prompts/system-v1';
 
 export const AGENT_CONFIG = {
   name: "TimeTwin Assistant",
-  model: "openai/gpt-5.2-20251211",
+  model: "z-ai/glm-5.3:free",
+  // zdr means "zero data retention": OpenRouter only uses a provider that keeps
+  // no copy of what people write. If none is free at that moment, the request
+  // fails instead of going somewhere that keeps a copy.
+  provider: { zdr: true },
   modelCard: {
-    description: "GPT-5.2 is the latest frontier-grade model in the GPT-5 series, offering stronger agentic and long context perfomance compared to GPT-5.1. It uses adaptive reasoning to allocate computation dynamically, responding quickly to simple queries while spending more depth on complex tasks.\n\nBuilt for broad task coverage, GPT-5.2 delivers consistent gains across math, coding, sciende, and tool calling workloads, with more coherent long-form answers and improved tool-use reliability.",
-    contextWindow: 400000,
-    maxOutput: 128000,
-    provider: "OpenAI",
+    description: "GLM-5.3 is an open model from Z.ai that can use tools. TimeTwin reaches its free version through OpenRouter, and asks for a provider that keeps no copy of the conversation.",
+    contextWindow: 1048576,
+    provider: "Z.ai, through OpenRouter",
     pricing: {
-      input: "$1.75 / 1M tokens",
-      output: "$14.00 / 1M tokens"
+      input: "Free",
+      output: "Free"
     }
   },
   baseSystemPrompt: SYSTEM_PROMPT_V1,

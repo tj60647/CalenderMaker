@@ -38,6 +38,21 @@ export interface AIResponse {
 }
 
 /**
+ * Find the JSON in a model's answer
+ * 
+ * We ask for JSON only, but some models put a sentence or ``` marks around it.
+ * Everything from the first { to the last } is the part we want.
+ * 
+ * @param text - The model's whole answer
+ * @returns The JSON part, or the text unchanged when there is none
+ */
+function findJson(text: string): string {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  return start >= 0 && end > start ? text.slice(start, end + 1) : text;
+}
+
+/**
  * Parse AI response to extract calendar actions
  * 
  * The AI returns a JSON response with message and actions array:
@@ -52,9 +67,6 @@ export interface AIResponse {
  * @returns Parsed response with message and actions
  */
 export function parseAIResponse(aiMessage: string): AIResponse {
-  console.log('[AI Actions Parser] ===== RAW AI MESSAGE =====');
-  console.log(aiMessage);
-  console.log('[AI Actions Parser] ===== END RAW MESSAGE =====');
 
   if (!aiMessage) {
     console.warn('[AI Actions Parser] Received empty or undefined message');
@@ -63,7 +75,7 @@ export function parseAIResponse(aiMessage: string): AIResponse {
 
   try {
     // Parse the JSON response
-    const parsed = JSON.parse(aiMessage);
+    const parsed = JSON.parse(findJson(aiMessage));
     
     console.log('[AI Actions Parser] Parsed JSON:', {
       hasMessage: !!parsed.message,

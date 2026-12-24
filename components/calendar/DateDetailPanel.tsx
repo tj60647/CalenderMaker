@@ -32,7 +32,7 @@ import {
 } from '@mui/material';
 import { X, Plus, Edit2, Trash2 } from 'lucide-react';
 import { CalendarNote, ColorScheme } from '@/types';
-import { notesRepo } from '@/lib/repositories';
+import type { INotesRepository } from '@/lib/repositories/base.repository';
 import { formatDateDisplay, getNotesForDate } from '@/lib/calendar-utils';
 
 /**
@@ -40,7 +40,8 @@ import { formatDateDisplay, getNotesForDate } from '@/lib/calendar-utils';
  */
 interface DateDetailPanelProps {
   dateString: string | null;              // Selected date (ISO string) or null
-  userId: string;                         // Current user ID
+  userId: string;                         // Whose calendar this is
+  repository: INotesRepository;           // Where the notes are kept
   onClose: () => void;                    // Called when user closes panel
   onNotesChange: () => void;              // Called after notes are created/updated/deleted
   colorScheme: ColorScheme;               // User's color preferences
@@ -57,7 +58,7 @@ interface DateDetailPanelProps {
  * @returns Detail panel or null if no date selected
  */
 export function DateDetailPanel(props: DateDetailPanelProps) {
-  const { dateString, userId, onClose, onNotesChange, colorScheme, allNotes } = props;
+  const { dateString, userId, repository, onClose, onNotesChange, colorScheme, allNotes } = props;
   
   // If no date selected, don't render
   if (!dateString) {
@@ -68,6 +69,7 @@ export function DateDetailPanel(props: DateDetailPanelProps) {
   return <DateDetailPanelContent 
     dateString={dateString}
     userId={userId}
+    repository={repository}
     onClose={onClose}
     onNotesChange={onNotesChange}
     colorScheme={colorScheme}
@@ -80,7 +82,8 @@ export function DateDetailPanel(props: DateDetailPanelProps) {
  */
 interface DateDetailPanelContentProps {
   dateString: string;                     // Selected date (ISO string, non-null)
-  userId: string;                         // Current user ID
+  userId: string;                         // Whose calendar this is
+  repository: INotesRepository;           // Where the notes are kept
   onClose: () => void;                    // Called when user closes panel
   onNotesChange: () => void;              // Called after notes are created/updated/deleted
   colorScheme: ColorScheme;               // User's color preferences
@@ -95,6 +98,7 @@ interface DateDetailPanelContentProps {
 function DateDetailPanelContent({
   dateString,
   userId,
+  repository,
   onClose,
   onNotesChange,
   colorScheme,
@@ -110,6 +114,7 @@ function DateDetailPanelContent({
   
   // UI state
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [problem, setProblem] = useState('');
 
   // Get notes for this specific date
   const dateNotes = getNotesForDate(dateString, allNotes);
@@ -153,11 +158,12 @@ function DateDetailPanelContent({
     }
 
     setIsSubmitting(true);
+    setProblem('');
 
     try {
       if (editingId) {
         // Update existing note
-        await notesRepo.update(
+        await repository.update(
           editingId,
           {
             notes: noteText.trim(),
@@ -169,7 +175,7 @@ function DateDetailPanelContent({
         );
       } else {
         // Create new note
-        await notesRepo.create(
+        await repository.create(
           {
             date: dateString,
             notes: noteText.trim(),
@@ -186,7 +192,7 @@ function DateDetailPanelContent({
       onNotesChange();
     } catch (error) {
       console.error('Failed to save note:', error);
-      // TODO: Show error notification
+      setProblem(error instanceof Error ? error.message : 'Could not save. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -200,7 +206,7 @@ function DateDetailPanelContent({
   async function handleDeleteNote(noteId: string) {
     // TODO: Add confirmation dialog
     try {
-      await notesRepo.delete(noteId, userId);
+      await repository.delete(noteId, userId);
       onNotesChange();
       
       // If we were editing this note, reset form
@@ -209,7 +215,7 @@ function DateDetailPanelContent({
       }
     } catch (error) {
       console.error('Failed to delete note:', error);
-      // TODO: Show error notification
+      setProblem(error instanceof Error ? error.message : 'Could not delete. Please try again.');
     }
   }
 
@@ -376,6 +382,12 @@ function DateDetailPanelContent({
           </Button>
         </Box>
       </Box>
+
+      {problem && (
+        <Typography role="alert" color="error" variant="body2" sx={{ px: 2, pb: 2 }}>
+          {problem}
+        </Typography>
+      )}
     </Paper>
   );
 }

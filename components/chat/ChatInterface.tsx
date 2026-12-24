@@ -24,8 +24,19 @@ import remarkGfm from 'remark-gfm';
 import { usePdfParser } from '@/lib/hooks/use-pdf-parser';
 import { useSpeech } from '@/lib/hooks/use-speech';
 import { parseAIResponse, isValidAction } from '@/lib/ai-actions';
-import { notesRepo } from '@/lib/repositories';
+import { cleanChanges, cleanNewNote } from '@/lib/notes/clean';
+import type { CalendarKind } from '@/lib/repositories';
+import type { INotesRepository } from '@/lib/repositories/base.repository';
+import type { CalendarNote } from '@/types';
 import { AGENT_CONFIG } from '@/lib/agent-config';
+
+/** A problem the server has already explained in words the person can use */
+class AssistantError extends Error {
+  constructor(explanation?: string) {
+    super(explanation || 'The assistant could not answer. Please try again.');
+    this.name = 'AssistantError';
+  }
+}
 
 interface FileAttachment {
   name: string;
@@ -48,7 +59,11 @@ interface ChatMessage {
  */
 interface ChatInterfaceProps {
   userId: string;
+  calendar: CalendarKind;          // 'demo' or 'saved'
+  repository: INotesRepository;    // Where this calendar's notes are kept
+  notes: CalendarNote[];           // The demo calendar is sent along with each message
   onCalendarUpdate?: () => void;  // Called when AI makes calendar changes
+  onMessagesLeft?: (left: number) => void;  // Called when the server counts a message
 }
 
 /**
@@ -60,7 +75,7 @@ interface ChatInterfaceProps {
  * @param props - Component props
  * @returns Chat interface
  */
-export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) {
+export function ChatInterface({ userId, calendar, repository, notes, onCalendarUpdate, onMessagesLeft }: ChatInterfaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
@@ -136,7 +151,9 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
    * Scroll to bottom of chat
    */
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Not for the first greeting: it would move the whole page when it opens.
+    // 'nearest' scrolls the message list and leaves the page alone if it can.
+    if (messages.length > 1) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages, isLoading]);
 
   /**
@@ -254,14 +271,17 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: conversationHistory,
-          userId,
+          calendar,
+          // The server cannot see into this browser, so a demo sends its notes
+          notes: calendar === 'demo' ? notes : undefined,
           clientTime,
         }),
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to get AI response');
+        const errorData = await response.json().catch(() => ({}));
+        if (typeof errorData.left === 'number') onMessagesLeft?.(errorData.left);
+        throw new AssistantError(errorData.error);
       }
 
       // Handle streamed response (NDJSON)
@@ -271,7 +291,6 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
       const decoder = new TextDecoder();
       let buffer = '';
       let aiContent = '';
-      let aiActions: any[] = [];
 
       while (true) {
         const { done, value } = await reader.read();
@@ -286,19 +305,15 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
         for (const line of lines) {
           if (!line.trim()) continue;
           
-          try {
-            const data = JSON.parse(line);
-            
-            if (data.type === 'status') {
-               setLoadingStatus(data.content);
-            } else if (data.type === 'result') {
-               aiContent = data.content || ''; // Fallback for safety
-               // We don't use 'toolCalls' from result yet, as we parse actions from message text
-            } else if (data.type === 'error') {
-               throw new Error(data.error);
-            }
-          } catch (e) {
-            console.error('Error parsing stream chunk:', e);
+          const data = JSON.parse(line);
+          if (data.type === 'left') {
+            onMessagesLeft?.(data.left);
+          } else if (data.type === 'status') {
+            setLoadingStatus(data.content);
+          } else if (data.type === 'result') {
+            aiContent = data.content || '';
+          } else if (data.type === 'error') {
+            throw new AssistantError(data.error);
           }
         }
       }
@@ -322,6 +337,7 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
 
       // Execute calendar actions
       let madeChanges = false;
+      let failedChanges = 0;
       
       for (const action of actions) {
         if (!isValidAction(action)) continue;
@@ -329,36 +345,38 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
         console.log(`[${clientRequestId}] Executing action:`, action.type);
 
         try {
-          if (action.type === 'add' && action.date && action.notes) {
-            await notesRepo.create({
-              date: action.date,
-              notes: action.notes,
-              summary: action.summary,
-              category: action.category,
-              color: action.color || '#3b82f6',
-              time: action.time,
-              duration: action.duration,
-            }, userId);
+          if (action.type === 'add') {
+            // Check the model's answer the same way the server checks ours
+            const note = cleanNewNote(action);
+            if (!note) throw new Error('The assistant wrote a note without a real date or text');
+            await repository.create({ ...note, color: note.color || '#3b82f6' }, userId);
             madeChanges = true;
           } else if (action.type === 'update' && action.noteId) {
-            const updates: Record<string, unknown> = {};
-            if (action.date) updates.date = action.date;
-            if (action.notes) updates.notes = action.notes;
-            if (action.summary) updates.summary = action.summary;
-            if (action.category) updates.category = action.category;
-            if (action.color) updates.color = action.color;
-            if (action.time) updates.time = action.time;
-            if (action.duration !== undefined) updates.duration = action.duration;
-            
-            await notesRepo.update(action.noteId, updates, userId);
+            // Leave out null: the assistant may only change fields, not clear them
+            const changes = Object.fromEntries(
+              Object.entries(cleanChanges(action)).filter(([, value]) => value !== null)
+            );
+            await repository.update(action.noteId, changes, userId);
             madeChanges = true;
           } else if (action.type === 'delete' && action.noteId) {
-            await notesRepo.delete(action.noteId, userId);
+            await repository.delete(action.noteId, userId);
             madeChanges = true;
           }
         } catch (error) {
+          failedChanges++;
           console.error(`[${clientRequestId}] Failed to execute action:`, action, error);
         }
+      }
+
+      // The assistant already said it made the changes, so say so if it did not
+      if (failedChanges > 0) {
+        setMessages((prev) => [...prev, {
+          role: 'assistant',
+          content: failedChanges === 1
+            ? 'One of those changes did not work. Please check your calendar.'
+            : `${failedChanges} of those changes did not work. Please check your calendar.`,
+          timestamp: new Date(),
+        }]);
       }
 
       if (madeChanges && onCalendarUpdate) {
@@ -373,7 +391,9 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
         role: 'assistant',
         content: errorMessage.includes('Failed to read file') 
           ? `I couldn't read that file. ${errorMessage}`
-          : 'Sorry, I encountered an error. Please try again.',
+          : error instanceof AssistantError
+            ? error.message
+            : 'Sorry, I encountered an error. Please try again.',
         timestamp: new Date(),
       }]);
     } finally {
@@ -421,7 +441,7 @@ export function ChatInterface({ userId, onCalendarUpdate }: ChatInterfaceProps) 
             Ask me to add notes, check your schedule, or answer questions
           </Typography>
         </Box>
-        <IconButton size="small" onClick={() => setShowConfig(true)} sx={{ color: 'inherit' }}>
+        <IconButton size="small" onClick={() => setShowConfig(true)} aria-label="About the assistant" sx={{ color: 'inherit' }}>
           <Settings size={20} />
         </IconButton>
       </Box>
